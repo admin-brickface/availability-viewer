@@ -28,10 +28,27 @@ function groupSlotsByDate(slots: TimeSlot[]): Map<string, TimeSlot[]> {
     if (!grouped.has(dateKey)) {
       grouped.set(dateKey, []);
     }
+    
     grouped.get(dateKey)!.push(slot);
   }
   
   return grouped;
+}
+
+// Helper function to get the start of week (Monday) in EST
+function getStartOfWeek(date: Date): Date {
+  const d = new Date(date);
+  // Convert to EST timezone string then back to Date to handle timezone properly
+  const estDateString = d.toLocaleString('en-US', { timeZone: 'America/New_York' });
+  const estDate = new Date(estDateString);
+  
+  const day = estDate.getDay();
+  const diff = day === 0 ? -6 : 1 - day; // If Sunday (0), go back 6 days to Monday
+  
+  estDate.setDate(estDate.getDate() + diff);
+  estDate.setHours(0, 0, 0, 0);
+  
+  return estDate;
 }
 
 export default function ConsolidatedAvailabilityPage() {
@@ -49,29 +66,43 @@ export default function ConsolidatedAvailabilityPage() {
     setLoading(true);
     setError(null);
     setAvailableSlots([]);
-
+    
     try {
-      // Calculate date range for selected week
-      const startDate = new Date();
-      startDate.setDate(startDate.getDate() + (selectedWeek * 7));
-      startDate.setHours(0, 0, 0, 0);
+      // Get current date in EST
+      const now = new Date();
+      const nowEST = new Date(now.toLocaleString('en-US', { timeZone: 'America/New_York' }));
       
+      // Calculate start of the selected week (Monday)
+      const startOfCurrentWeek = getStartOfWeek(nowEST);
+      const startDate = new Date(startOfCurrentWeek);
+      startDate.setDate(startDate.getDate() + (selectedWeek * 7));
+      
+      // End date is 7 days from start (covers Monday through Sunday)
       const endDate = new Date(startDate);
       endDate.setDate(endDate.getDate() + 7);
-
+      endDate.setHours(23, 59, 59, 999);
+      
+      // Create ISO strings with EST offset
+      const startISO = startDate.toISOString();
+      const endISO = endDate.toISOString();
+      
+      console.log('Fetching availability:', { startISO, endISO, selectedWeek });
+      
       const params = new URLSearchParams({
-        startDate: startDate.toISOString(),
-        endDate: endDate.toISOString()
+        startDate: startISO,
+        endDate: endISO
       });
-
+      
       const response = await fetch(`${N8N_AVAILABILITY_URL}?${params}`);
       
       if (!response.ok) {
         throw new Error('Failed to fetch availability');
       }
-
+      
       const data = await response.json();
+      console.log('Received slots:', data);
       setAvailableSlots(data.slots || []);
+      
     } catch (err) {
       setError('Unable to load available times. Please try again.');
       console.error('Availability fetch error:', err);
@@ -81,20 +112,20 @@ export default function ConsolidatedAvailabilityPage() {
   };
 
   const groupedSlots = groupSlotsByDate(availableSlots);
-  
+
   return (
-    <div className="min-h-screen bg-gray-50 py-8 px-4">
-      <div className="max-w-2xl mx-auto">
+    <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100">
+      <div className="max-w-4xl mx-auto p-6">
         {/* Header */}
-        <div className="bg-white rounded-lg shadow-lg p-6 mb-6">
-          <div className="text-center">
-            <h1 className="text-2xl font-bold text-gray-900">Garden State Brickface & Siding</h1>
-            <p className="text-gray-600">Sales Team Availability</p>
-          </div>
+        <div className="bg-white rounded-xl shadow-lg p-8 mb-6 text-center">
+          <h1 className="text-3xl font-bold text-gray-800 mb-2">
+            Garden State Brickface & Siding
+          </h1>
+          <p className="text-gray-600">Sales Team Availability</p>
         </div>
 
         {/* Week Navigation */}
-        <div className="bg-white rounded-lg shadow-lg p-4 mb-6">
+        <div className="bg-white rounded-xl shadow-lg p-6 mb-6">
           <div className="flex items-center justify-between">
             <button
               onClick={() => setSelectedWeek(Math.max(0, selectedWeek - 1))}
@@ -103,12 +134,18 @@ export default function ConsolidatedAvailabilityPage() {
             >
               ← Previous Week
             </button>
-            <span className="font-medium text-gray-900">
-              {selectedWeek === 0 ? 'This Week' : selectedWeek === 1 ? 'Next Week' : `${selectedWeek} Weeks Out`}
+            
+            <span className="text-lg font-semibold text-gray-700">
+              {selectedWeek === 0 
+                ? 'Current Week' 
+                : selectedWeek === 1 
+                ? 'Next Week' 
+                : `${selectedWeek} Weeks Out`}
             </span>
+            
             <button
               onClick={() => setSelectedWeek(selectedWeek + 1)}
-              disabled={loading || selectedWeek >= 4}
+              disabled={loading || selectedWeek >= 8}
               className="px-4 py-2 text-blue-600 hover:bg-blue-50 rounded-lg disabled:text-gray-400 disabled:hover:bg-transparent transition-colors"
             >
               Next Week →
@@ -117,40 +154,42 @@ export default function ConsolidatedAvailabilityPage() {
         </div>
 
         {/* Available Time Slots */}
-        <div className="bg-white rounded-lg shadow-lg p-6">
-          <h2 className="text-lg font-semibold text-gray-900 mb-4">Available Times</h2>
+        <div className="bg-white rounded-xl shadow-lg p-8">
+          <h2 className="text-2xl font-semibold text-gray-800 mb-6">Available Times</h2>
           
           {loading && (
-            <div className="text-center py-8">
-              <div className="inline-block animate-spin rounded-full h-8 w-8 border-4 border-blue-600 border-t-transparent"></div>
-              <p className="text-gray-600 mt-2">Loading available times...</p>
+            <div className="text-center py-12">
+              <div className="inline-block h-8 w-8 animate-spin rounded-full border-4 border-solid border-blue-600 border-r-transparent"></div>
+              <p className="mt-4 text-gray-600">Loading available times...</p>
             </div>
           )}
-
+          
           {error && (
-            <div className="bg-red-50 border border-red-200 rounded-lg p-4 text-red-700">
-              {error}
-              <button 
+            <div className="bg-red-50 border border-red-200 rounded-lg p-4 text-center">
+              <p className="text-red-800 mb-3">{error}</p>
+              <button
                 onClick={fetchAvailability}
-                className="ml-2 text-red-800 underline hover:no-underline"
+                className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors"
               >
                 Retry
               </button>
             </div>
           )}
-
+          
           {!loading && !error && availableSlots.length === 0 && (
-            <p className="text-gray-600 text-center py-4">
-              No available times for this week. Please try a different week.
-            </p>
+            <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-6 text-center">
+              <p className="text-yellow-800">
+                No available times for this week. Please try a different week.
+              </p>
+            </div>
           )}
-
+          
           {!loading && availableSlots.length > 0 && (
             <div className="space-y-6">
               {Array.from(groupedSlots.entries()).map(([dateKey, slots]) => (
-                <div key={dateKey}>
-                  <h3 className="font-medium text-gray-900 mb-3 border-b pb-2">{dateKey}</h3>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div key={dateKey} className="border-b border-gray-200 last:border-b-0 pb-6 last:pb-0">
+                  <h3 className="text-lg font-semibold text-gray-700 mb-3">{dateKey}</h3>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
                     {slots.map((slot, index) => {
                       const time = new Date(slot.start).toLocaleTimeString('en-US', {
                         hour: 'numeric',
@@ -158,12 +197,13 @@ export default function ConsolidatedAvailabilityPage() {
                         hour12: true,
                         timeZone: 'America/New_York'
                       });
+                      
                       return (
                         <div
                           key={index}
-                          className="p-3 rounded-lg border text-sm font-medium bg-green-50 text-green-800 border-green-200 text-center"
+                          className="px-4 py-3 bg-green-50 border border-green-200 rounded-lg text-center hover:bg-green-100 transition-colors cursor-pointer"
                         >
-                          {time}
+                          <span className="text-green-800 font-medium">{time}</span>
                         </div>
                       );
                     })}
@@ -175,8 +215,8 @@ export default function ConsolidatedAvailabilityPage() {
         </div>
 
         {/* Footer */}
-        <div className="text-center mt-6 text-gray-500 text-sm">
-          <p>To schedule an appointment, call <a href="tel:9082905611" className="text-blue-600 hover:underline">(908) 290-5611</a></p>
+        <div className="mt-6 text-center text-gray-600">
+          <p></p>
         </div>
       </div>
     </div>
